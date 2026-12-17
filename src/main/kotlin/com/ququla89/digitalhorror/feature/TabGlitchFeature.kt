@@ -105,11 +105,25 @@ class TabGlitchFeature(
                 else -> error("Unsupported ClientboundPlayerInfoUpdatePacket.Entry constructor")
             }
         val entry = entryConstructor.newInstance(*entryArguments)
-        val addPlayerAction = actionClass.getField("ADD_PLAYER").get(null)
-        val actions = EnumSet::class.java.getMethod("of", Enum::class.java).invoke(null, addPlayerAction)
+        val actions = createAddPlayerActions(actionClass)
         val packetConstructor = packetClass.getConstructor(EnumSet::class.java, List::class.java)
 
         return packetConstructor.newInstance(actions, listOf(entry))
+    }
+
+    internal fun createAddPlayerActions(actionClass: Class<*>): EnumSet<*> {
+        val actionNames =
+            listOf(
+                "ADD_PLAYER",
+                "UPDATE_GAME_MODE",
+                "UPDATE_LISTED",
+                "UPDATE_LATENCY",
+                "UPDATE_DISPLAY_NAME",
+            )
+        val actions = actionNames.map { name -> actionClass.getField(name).get(null) }
+        return EnumSet::class.java
+            .getMethod("copyOf", Collection::class.java)
+            .invoke(null, actions) as EnumSet<*>
     }
 
     private fun removeFakeEntry(player: Player, fakeId: UUID) {
