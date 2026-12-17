@@ -86,6 +86,8 @@ class ConfigManager(private val plugin: JavaPlugin) {
                 chance = probability("audio-anomaly.glass-break.chance", 0.02),
                 volume = positiveDouble("audio-anomaly.glass-break.volume", 0.6).toFloat(),
                 pitch = positiveDouble("audio-anomaly.glass-break.pitch", 0.55).toFloat(),
+                minBlockHardness = positiveDouble("audio-anomaly.glass-break.min-block-hardness", 0.5).toFloat(),
+                cooldownTicks = nonNegativeLong("audio-anomaly.glass-break.cooldown-ticks", 600L),
             ),
             phantomMiner =
             PhantomMinerSettings(
@@ -148,6 +150,9 @@ class ConfigManager(private val plugin: JavaPlugin) {
 
     private fun FileConfiguration.positiveLong(path: String, fallback: Long): Long =
         getLong(path, fallback).coerceAtLeast(1L)
+
+    private fun FileConfiguration.nonNegativeLong(path: String, fallback: Long): Long =
+        getLong(path, fallback).coerceAtLeast(0L)
 
     private fun FileConfiguration.positiveDouble(path: String, fallback: Double): Double =
         getDouble(path, fallback).coerceAtLeast(0.01)
@@ -223,7 +228,14 @@ data class AudioAnomalySettings(
     val phantomMiner: PhantomMinerSettings,
 )
 
-data class GlassBreakSettings(val enabled: Boolean, val chance: Double, val volume: Float, val pitch: Float)
+data class GlassBreakSettings(
+    val enabled: Boolean,
+    val chance: Double,
+    val volume: Float,
+    val pitch: Float,
+    val minBlockHardness: Float = 0.5f,
+    val cooldownTicks: Long = 600L,
+)
 
 data class PhantomMinerSettings(
     val enabled: Boolean,

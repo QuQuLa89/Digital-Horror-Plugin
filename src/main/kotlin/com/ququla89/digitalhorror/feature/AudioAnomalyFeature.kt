@@ -29,6 +29,7 @@ class AudioAnomalyFeature(private val plugin: JavaPlugin, private val settings: 
     private val taskIds = mutableSetOf<Int>()
     private val motionStates = mutableMapOf<UUID, MotionState>()
     private val activePhantomMiners = mutableMapOf<UUID, PhantomMinerState>()
+    private val lastGlassBreakAt = mutableMapOf<UUID, Long>()
 
     override fun enable() {
         if (isEnabled || !settings.enabled) return
@@ -75,17 +76,32 @@ class AudioAnomalyFeature(private val plugin: JavaPlugin, private val settings: 
         taskIds.clear()
         motionStates.clear()
         activePhantomMiners.clear()
+        lastGlassBreakAt.clear()
     }
 
     @EventHandler(ignoreCancelled = true)
     fun onBlockBreak(event: BlockBreakEvent) {
         val effect = settings.glassBreak
+        val blockType = event.block.type
         if (
             !isEnabled ||
             !effect.enabled ||
-            event.block.type.isGlassBlock() ||
-            !effect.chance.rollChance()
+            blockType.isGlassBlock() ||
+            blockType.hardness < effect.minBlockHardness
         ) {
+            return
+        }
+
+        val now = System.nanoTime()
+        if (effect.cooldownTicks > 0L) {
+            val cooldownNanos = effect.cooldownTicks.coerceAtMost(Long.MAX_VALUE / NANOS_PER_TICK) * NANOS_PER_TICK
+            val lastTriggeredAt = lastGlassBreakAt[event.player.uniqueId]
+            if (lastTriggeredAt != null && now - lastTriggeredAt < cooldownNanos) {
+                return
+            }
+        }
+
+        if (!effect.chance.rollChance()) {
             return
         }
 
@@ -96,6 +112,7 @@ class AudioAnomalyFeature(private val plugin: JavaPlugin, private val settings: 
             effect.volume,
             effect.pitch,
         )
+        lastGlassBreakAt[event.player.uniqueId] = now
     }
 
     private fun checkMovement() {
@@ -138,6 +155,8 @@ class AudioAnomalyFeature(private val plugin: JavaPlugin, private val settings: 
 
     private fun checkAmbientAnomalies() {
         if (!isEnabled) return
+        val onlineIds = Bukkit.getOnlinePlayers().mapTo(mutableSetOf()) { it.uniqueId }
+        lastGlassBreakAt.keys.removeIf { it !in onlineIds }
         Bukkit.getOnlinePlayers().forEach { player ->
             if (settings.distantSoundChance.rollChance()) playDistantSound(player)
             if (settings.silenceChance.rollChance()) createSuddenSilence(player)
@@ -186,7 +205,9 @@ class AudioAnomalyFeature(private val plugin: JavaPlugin, private val settings: 
             if (
                 player == null ||
                 !player.isOnline ||
+                player.isDead ||
                 player.world !== miner.source.world ||
+                !miner.source.world.isChunkLoaded(miner.source.blockX shr 4, miner.source.blockZ shr 4) ||
                 player.location.isNear(miner.source, effect.approachDistance)
             ) {
                 iterator.remove()
@@ -255,10 +276,20 @@ class AudioAnomalyFeature(private val plugin: JavaPlugin, private val settings: 
     }
 
     private fun findAdjacentSolidSource(current: Location): Location {
+        val world = current.world ?: return current
+        val baseX = current.blockX
+        val baseY = current.blockY
+        val baseZ = current.blockZ
         val adjacent =
             MINER_BLOCK_FACES.shuffled()
                 .asSequence()
-                .map { face -> current.block.getRelative(face) }
+                .mapNotNull { face ->
+                    val x = baseX + face.modX
+                    val y = baseY + face.modY
+                    val z = baseZ + face.modZ
+                    if (!world.isChunkLoaded(x shr 4, z shr 4)) return@mapNotNull null
+                    world.getBlockAt(x, y, z)
+                }
                 .firstOrNull { block -> block.type.isSolid }
         return adjacent?.location?.add(0.5, 0.5, 0.5) ?: current
     }
@@ -284,6 +315,7 @@ class AudioAnomalyFeature(private val plugin: JavaPlugin, private val settings: 
     )
 
     private companion object {
+        const val NANOS_PER_TICK = 50_000_000L
         const val SOURCE_SEARCH_ATTEMPTS = 24
         val MINER_BLOCK_FACES =
             listOf(

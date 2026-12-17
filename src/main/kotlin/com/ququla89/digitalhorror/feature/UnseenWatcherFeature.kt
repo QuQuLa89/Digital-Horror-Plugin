@@ -71,6 +71,8 @@ class UnseenWatcherFeature(private val plugin: JavaPlugin, private val settings:
             settings.maxDistance.coerceAtLeast(settings.minDistance + 0.01),
         )
         val spawnLocation = MathUtil.behindLocation(player, distance, settings.verticalOffset)
+        spawnLocation.yaw = (player.location.yaw + 180.0f) % 360.0f
+        spawnLocation.pitch = 0.0f
         if (!spawnLocation.world.isChunkLoaded(spawnLocation.blockX shr 4, spawnLocation.blockZ shr 4) ||
             !spawnLocation.block.isPassable
         ) {
@@ -115,6 +117,8 @@ class UnseenWatcherFeature(private val plugin: JavaPlugin, private val settings:
             val shouldRemove =
                 player == null ||
                     !player.isOnline ||
+                    player.isDead ||
+                    player.world !== watcher.world ||
                     !watcher.isValid ||
                     activeWatcher.ageTicks >= settings.lifetimeTicks ||
                     isSeen(player, watcher)

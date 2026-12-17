@@ -22,17 +22,24 @@ import org.bukkit.potion.PotionEffectType
 import java.util.UUID
 import java.util.concurrent.ThreadLocalRandom
 
-class HallucinationFeature(
+class HallucinationFeature internal constructor(
     private val plugin: JavaPlugin,
     private val protocolManager: ProtocolManager,
     private val settings: HallucinationSettings,
+    private val heldItemPacketSender: ((Player, ItemStack, Int) -> Boolean)? = null,
 ) : HorrorFeature {
+    constructor(
+        plugin: JavaPlugin,
+        protocolManager: ProtocolManager,
+        settings: HallucinationSettings,
+    ) : this(plugin, protocolManager, settings, null)
+
     override var isEnabled: Boolean = false
         private set
 
     private val taskIds = mutableSetOf<Int>()
     private val activeDoors = mutableMapOf<UUID, DoorIllusion>()
-    private val activeItemGlitches = mutableSetOf<UUID>()
+    private val activeItemGlitches = mutableMapOf<UUID, Int>()
     private val lastUnderwaterDarknessAt = mutableMapOf<UUID, Long>()
 
     override fun enable() {
@@ -70,8 +77,8 @@ class HallucinationFeature(
         taskIds.clear()
 
         activeDoors.keys.toList().forEach(::restoreDoor)
-        activeItemGlitches.toList().forEach { playerId ->
-            Bukkit.getPlayer(playerId)?.takeIf(Player::isOnline)?.let(::restoreHeldItem)
+        activeItemGlitches.entries.toList().forEach { (playerId, slot) ->
+            Bukkit.getPlayer(playerId)?.takeIf(Player::isOnline)?.let { restoreHeldItem(it, slot) }
         }
         activeItemGlitches.clear()
         lastUnderwaterDarknessAt.clear()
@@ -174,30 +181,32 @@ class HallucinationFeature(
     }
 
     private fun glitchHeldItem(player: Player) {
-        val original = player.inventory.itemInMainHand
+        val hotbarSlot = player.inventory.heldItemSlot
+        val original = player.inventory.getItem(hotbarSlot) ?: return
         val name = settings.heldItem.names.randomOrNull() ?: return
         if (original.type.isAir) return
 
         val glitched = original.clone()
-        glitched.itemMeta =
-            glitched.itemMeta.apply {
-                displayName(name.toHorrorComponent(player))
-            }
+        val meta = glitched.itemMeta ?: return
+        meta.displayName(name.toHorrorComponent(player))
+        glitched.itemMeta = meta
 
-        if (!sendHeldItemPacket(player, glitched)) return
-        activeItemGlitches += player.uniqueId
+        if (!sendHeldItemPacket(player, glitched, hotbarSlot)) return
+        activeItemGlitches[player.uniqueId] = hotbarSlot
 
         plugin.runTrackedTaskLater(taskIds, settings.heldItem.durationTicks) {
             try {
-                if (player.isOnline) restoreHeldItem(player)
+                val trackedSlot = activeItemGlitches.remove(player.uniqueId) ?: return@runTrackedTaskLater
+                if (player.isOnline) restoreHeldItem(player, trackedSlot)
             } finally {
                 activeItemGlitches.remove(player.uniqueId)
             }
         }
     }
 
-    private fun restoreHeldItem(player: Player) {
-        sendHeldItemPacket(player, player.inventory.itemInMainHand)
+    private fun restoreHeldItem(player: Player, hotbarSlot: Int) {
+        val currentItem = player.inventory.getItem(hotbarSlot) ?: ItemStack(Material.AIR)
+        sendHeldItemPacket(player, currentItem, hotbarSlot)
     }
 
     private fun checkUnderwaterDarkness() {
@@ -213,7 +222,7 @@ class HallucinationFeature(
             val coolingDown = lastTriggeredAt != null && now - lastTriggeredAt < cooldownNanos
             if (
                 !player.isDead &&
-                player.eyeLocation.block.type == Material.WATER &&
+                player.isUnderWater &&
                 !coolingDown &&
                 effect.chance.rollChance()
             ) {
@@ -232,15 +241,18 @@ class HallucinationFeature(
         }
     }
 
-    private fun sendHeldItemPacket(player: Player, item: ItemStack): Boolean = runCatching {
-        val packet = protocolManager.createPacket(PacketType.Play.Server.SET_SLOT)
-        packet.modifier.writeDefaults()
-        writeSlotCoordinates(packet, 36 + player.inventory.heldItemSlot)
-        packet.itemModifier.writeSafely(0, item)
-        protocolManager.sendServerPacket(player, packet)
-    }.onFailure { error ->
-        plugin.logger.warning("アイテム表示演出の送信に失敗しました: ${error.message}")
-    }.isSuccess
+    private fun sendHeldItemPacket(player: Player, item: ItemStack, hotbarSlot: Int): Boolean {
+        heldItemPacketSender?.let { return it(player, item, hotbarSlot) }
+        return runCatching {
+            val packet = protocolManager.createPacket(PacketType.Play.Server.SET_SLOT)
+            packet.modifier.writeDefaults()
+            writeSlotCoordinates(packet, 36 + hotbarSlot)
+            packet.itemModifier.writeSafely(0, item)
+            protocolManager.sendServerPacket(player, packet)
+        }.onFailure { error ->
+            plugin.logger.warning("アイテム表示演出の送信に失敗しました: ${error.message}")
+        }.isSuccess
+    }
 
     private fun writeSlotCoordinates(packet: PacketContainer, slot: Int) {
         val integers = packet.integers
