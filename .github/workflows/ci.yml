@@ -26,9 +26,7 @@ jobs:
 
       - run: chmod +x gradlew
 
-      - run: ./gradlew ktlintCheck
-
-      - run: ./gradlew build --stacktrace
+      - run: ./gradlew check build --stacktrace
 
       - uses: amannn/action-semantic-pull-request@v6
         if: github.event_name == 'pull_request'
