@@ -5,7 +5,7 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 plugins {
     kotlin("jvm") version "2.4.21"
     id("com.gradleup.shadow") version "9.6.1"
-    id("org.jlleitschuh.gradle.ktlint") version "14.2.0"
+    id("org.jlleitschuh.gradle.ktlint") version "15.0.1"
 }
 
 group = "com.ququla89"
@@ -62,6 +62,6 @@ tasks {
 }
 
 ktlint {
-    version.set("1.7.1")
+    version.set("1.8.0")
     verbose.set(true)
 }
