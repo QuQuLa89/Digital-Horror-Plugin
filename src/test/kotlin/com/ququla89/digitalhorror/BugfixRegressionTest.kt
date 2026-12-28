@@ -9,6 +9,7 @@ import com.ququla89.digitalhorror.feature.UnseenWatcherFeature
 import com.ququla89.digitalhorror.util.MathUtil
 import net.kyori.adventure.text.Component
 import org.bukkit.Bukkit
+import org.bukkit.GameMode
 import org.bukkit.Location
 import org.bukkit.Material
 import org.bukkit.Sound
@@ -256,6 +257,47 @@ class BugfixRegressionTest {
             assertEquals(2, sentPackets.size)
             assertEquals(0 to restoredItem, sentPackets[1])
         }
+    }
+
+    @Test
+    fun `held item glitch skips creative and spectator players without sending set slot packet`() {
+        val plugin = mock(JavaPlugin::class.java)
+        val settings = createSettings {
+            set("hallucination.held-item.duration-ticks", 30L)
+            set("hallucination.held-item.names", listOf("&4%player%の記憶"))
+        }
+        val sentPackets = mutableListOf<Pair<Int, ItemStack>>()
+        val feature = HallucinationFeature(
+            plugin,
+            mock(ProtocolManager::class.java),
+            settings.hallucination,
+        ) { _, item, slot ->
+            sentPackets += slot to item
+            true
+        }
+        setEnabled(feature, true)
+
+        val glitchMethod = HallucinationFeature::class.java.getDeclaredMethod(
+            "glitchHeldItem",
+            Player::class.java,
+        ).apply { isAccessible = true }
+
+        for (mode in listOf(GameMode.CREATIVE, GameMode.SPECTATOR)) {
+            val player = mock(Player::class.java)
+            val inventory = mock(PlayerInventory::class.java)
+            val item = mock(ItemStack::class.java)
+            `when`(player.uniqueId).thenReturn(UUID.randomUUID())
+            `when`(player.gameMode).thenReturn(mode)
+            `when`(player.inventory).thenReturn(inventory)
+            `when`(inventory.heldItemSlot).thenReturn(0)
+            `when`(inventory.getItem(0)).thenReturn(item)
+            `when`(item.type).thenReturn(Material.DIAMOND_SWORD)
+
+            glitchMethod.invoke(feature, player)
+            verify(player, never()).inventory
+        }
+
+        assertTrue(sentPackets.isEmpty())
     }
 
     @Test

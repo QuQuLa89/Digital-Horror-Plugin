@@ -9,7 +9,7 @@ plugins {
 }
 
 group = "com.ququla89"
-version = "1.0.3"
+version = "1.0.4"
 
 dependencies {
     compileOnly("io.papermc.paper:paper-api:1.21.4-R0.1-SNAPSHOT")
