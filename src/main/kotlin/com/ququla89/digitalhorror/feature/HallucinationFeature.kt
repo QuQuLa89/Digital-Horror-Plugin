@@ -9,6 +9,7 @@ import com.ququla89.digitalhorror.util.rollChance
 import com.ququla89.digitalhorror.util.runTrackedTaskLater
 import com.ququla89.digitalhorror.util.toHorrorComponent
 import org.bukkit.Bukkit
+import org.bukkit.GameMode
 import org.bukkit.Location
 import org.bukkit.Material
 import org.bukkit.block.Block
@@ -181,6 +182,7 @@ class HallucinationFeature internal constructor(
     }
 
     private fun glitchHeldItem(player: Player) {
+        if (player.gameMode == GameMode.CREATIVE || player.gameMode == GameMode.SPECTATOR) return
         val hotbarSlot = player.inventory.heldItemSlot
         val original = player.inventory.getItem(hotbarSlot) ?: return
         val name = settings.heldItem.names.randomOrNull() ?: return
